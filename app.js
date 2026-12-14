@@ -889,11 +889,17 @@ app.post("/userProfile/:displayName", async function (req, res) {
                 if (!req.user) res.redirect(displayName + "?page=1");
                 else if (userId.displayname !== req.user.displayname) res.redirect(displayName + "?page=1");
                 else {
-                    const albumPos = await Album.findOne({"userID": userID, albumID: albumRemove}, {position: 1});
+                    let albumPos;
+                    await mongoose.connection.transaction(async function (dbSession) {
+                        await User.updateOne({"_id": userID}, {$inc: {listVersion: 1}}, {session: dbSession});
+                        albumPos = await Album.findOne({"userID": userID, albumID: albumRemove}, {position: 1}, {session: dbSession});
+                        if (!albumPos) return;
+                        await Album.updateMany({"userID": userID, "position": mongoose.trusted({$gt: albumPos.position})}, {$inc: {position: -1}}, {session: dbSession});
+                        await Album.deleteOne({"userID": userID, albumID: albumRemove}, {session: dbSession});
+                    });
+                    
                     if (!albumPos) res.redirect(displayName + "?error=true");
                     else {
-                        await Album.updateMany({"userID": userID, "position": mongoose.trusted({$gt: albumPos.position})}, {$inc: {position: -1}});
-                        await Album.deleteOne({"userID": userID, albumID: albumRemove});
                         let page = (Math.trunc(albumPos.position/10) + 1);
                         if (albumPos.position % 10 === 0) page--;
                         const count = await Album.countDocuments({"userID": userID});

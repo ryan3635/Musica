@@ -7,7 +7,8 @@ const userSchema = new mongoose.Schema({
     googleId: String,
     token: String,
     tokenExpire: Date,
-    awaitingReset: Boolean
+    awaitingReset: Boolean,
+    listVersion: Number
 });
 
 const passportLocalMongoose = require("passport-local-mongoose");
