@@ -441,10 +441,9 @@ app.get("/userProfile/:displayName", async function (req, res) {
                 const albums = ((page - 1) * 10) + 1;
                 const albumList = await Album.find({"position": mongoose.trusted({$gte: albums}), "userID": userID}, null, {sort: {position: 1}}).limit(10);
                 const listSize = await Album.countDocuments({"userID": userID});
-                const pageLimit = (Math.trunc(listSize/10) + 1);
+                const pageLimit = Math.max(1, Math.ceil(listSize/10));
 
-                if ((listSize % 10) === 0 && listSize >= 10 && page == pageLimit) res.redirect("/userProfile/" + displayName + "?page=" + (pageLimit - 1));
-                else if (page > pageLimit) res.redirect("/userProfile/" + displayName + "?page=" + pageLimit);
+                if (page > pageLimit) res.redirect("/userProfile/" + displayName + "?page=" + pageLimit);
                 else if (page <= 0) res.redirect("/userProfile/" + displayName + "?page=1");
                 else {
                     const added = req.query.added;
@@ -866,9 +865,8 @@ app.post("/userProfile/:displayName", async function (req, res) {
             //Jump to End of List
             if (end === "end") {
                 const count = await Album.countDocuments({"userID": userID});
-                const finalPage = (Math.trunc(count/10) + 1);
-                if ((count % 10) === 0 && count > 10) res.redirect(displayName + "?page=" + (finalPage - 1));
-                else res.redirect(displayName + "?page=" + finalPage);
+                const lastPage = Math.max(1, Math.ceil(count/10));
+                res.redirect(displayName + "?page=" + lastPage);
             }
 
             //Page Select
@@ -878,7 +876,7 @@ app.post("/userProfile/:displayName", async function (req, res) {
                 const count = await Album.countDocuments({"userID": userID});
                 if (!count) res.redirect(displayName + "?page=1&gotoError=true");
                 else {
-                    const pageLimit = (Math.trunc(count/10) + 1);
+                    const pageLimit = Math.max(1, Math.ceil(count/10));
                     if (gotoPage <= 0 || isNaN(gotoPage) || gotoPage > pageLimit) res.redirect(displayName + "?page=" + page + "&goto=true&gotoError=true");
                     else res.redirect(displayName + "?page=" + gotoPage);
                 }
@@ -897,14 +895,13 @@ app.post("/userProfile/:displayName", async function (req, res) {
                         await Album.updateMany({"userID": userID, "position": mongoose.trusted({$gt: albumPos.position})}, {$inc: {position: -1}}, {session: dbSession});
                         await Album.deleteOne({"userID": userID, albumID: albumRemove}, {session: dbSession});
                     });
-                    
+
                     if (!albumPos) res.redirect(displayName + "?error=true");
                     else {
-                        let page = (Math.trunc(albumPos.position/10) + 1);
-                        if (albumPos.position % 10 === 0) page--;
+                        let page = Math.ceil(albumPos.position/10);
                         const count = await Album.countDocuments({"userID": userID});
-                        if ((count % 10) === 0 && count >= 10) res.redirect(displayName + "?page=" + (page - 1) + "&reorder=true&removed=true");
-                        else res.redirect(displayName + "?page=" + page + "&reorder=true&removed=true");
+                        const lastPage = Math.max(1, Math.ceil(count/10));
+                        res.redirect(displayName + "?page=" + Math.min(page, lastPage) + "&reorder=true&removed=true");
                     }
                 }
             }
@@ -921,15 +918,13 @@ app.post("/userProfile/:displayName", async function (req, res) {
                     else {
                         const currentPos = album.position;
                         const currentId = album.albumID;
-                        let page = (Math.trunc(currentPos/10) + 1);
-                        if ((currentPos % 10) === 0) page--;
-
+                        let page = Math.ceil(currentPos/10);
                         const count = await Album.countDocuments({"userID": userID});
+
                         if (newPos <= 0 || isNaN(newPos) || newPos > count) res.redirect(displayName + "?page=" + page + "&reorder=true&reorderError=true");
                         else if (newPos === currentPos) res.redirect(displayName + "?page=" + page + "&reorder=true&samePos=true");
                         else {
-                            page = (Math.trunc(newPos/10) + 1);
-                            if ((newPos % 10) === 0) page--;
+                            page = Math.ceil(newPos/10);
                             //lower rank of album; other albums increase in rank
                             if (newPos > currentPos) {
                                 await Album.updateMany({"userID": userID, "position": mongoose.trusted({$gt: currentPos, $lte: newPos})}, {$inc: {position: -1}});
