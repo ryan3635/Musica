@@ -1091,22 +1091,27 @@ app.post("/album/:albumId", async function (req, res) {
                         
                         const addAlbum = req.body.add;
                         if (addAlbum === "added") {
-                            const albumCount = await Album.countDocuments({"userID": req.user._id});
-                            const page = Math.trunc(albumCount/10);
-                            const albumAdd = new Album({
-                                albumID: album,
-                                userID: req.user._id,
-                                title: albumName,
-                                artist: artistName,
-                                year: year,
-                                img: albumArt,
-                                trackNumber: trackNumbers,
-                                albumTracks: tracklist,
-                                trackLength: trackLength,
-                                position: albumCount + 1
+                            let position;
+                            await mongoose.connection.transaction(async function (dbSession) {
+                                await User.updateOne({"_id": req.user.id}, {$inc: {listVersion: 1}}, {session: dbSession});
+                                const albumCount = await Album.countDocuments({"userID": req.user._id}, {session: dbSession});
+                                position = albumCount + 1;
+                                const albumAdd = new Album({
+                                    albumID: album,
+                                    userID: req.user._id,
+                                    title: albumName,
+                                    artist: artistName,
+                                    year: year,
+                                    img: albumArt,
+                                    trackNumber: trackNumbers,
+                                    albumTracks: tracklist,
+                                    trackLength: trackLength,
+                                    position: position
+                                });
+                                await albumAdd.save({session: dbSession});
                             });
-                            await albumAdd.save();
-                            res.redirect("/userProfile/" + req.user.displayname + "?page=" + (page + 1) + "&added=true");
+                            const page = Math.ceil(position/10);
+                            res.redirect("/userProfile/" + req.user.displayname + "?page=" + page + "&added=true");
                         } else res.redirect("/album/" + album);
                     }
                     else res.redirect("/albumSearch?notFound=true");
