@@ -911,35 +911,49 @@ app.post("/userProfile/:displayName", async function (req, res) {
                 if (!req.user) res.redirect(displayName + "?page=1");
                 else if (userId.displayname !== req.user.displayname) res.redirect(displayName + "?page=1");
                 else {
-                    let newPos = req.body.newPos;
-                    newPos = parseInt(newPos);
-                    const album = await Album.findOne({"userID": userID, albumID: reorderedAlbum}, {albumID: 1, position: 1});
-                    if (!album) res.redirect(displayName + "?page=1&reorderError=true");
-                    else {
-                        const currentPos = album.position;
-                        const currentId = album.albumID;
-                        let page = Math.ceil(currentPos/10);
-                        const count = await Album.countDocuments({"userID": userID});
-
-                        if (newPos <= 0 || isNaN(newPos) || newPos > count) res.redirect(displayName + "?page=" + page + "&reorder=true&reorderError=true");
-                        else if (newPos === currentPos) res.redirect(displayName + "?page=" + page + "&reorder=true&samePos=true");
-                        else {
-                            page = Math.ceil(newPos/10);
-                            //lower rank of album; other albums increase in rank
-                            if (newPos > currentPos) {
-                                await Album.updateMany({"userID": userID, "position": mongoose.trusted({$gt: currentPos, $lte: newPos})}, {$inc: {position: -1}});
-                                await Album.updateOne({"userID": userID, "albumID": currentId}, {"position": newPos});
-                                res.redirect(displayName + "?page=" + page + "&reordered=true&reorder=true");
-                            }
-                            //increase rank of album; other albums decrease in rank
-                            else if (newPos < currentPos) {
-                                await Album.updateMany({"userID": userID, "position": mongoose.trusted({$gte: newPos, $lt: currentPos})}, {$inc: {position: +1}});
-                                await Album.updateOne({"userID": userID, "albumID": currentId}, {"position": newPos});
-                                res.redirect(displayName + "?page=" + page + "&reordered=true&reorder=true");
-                            }
-                            else res.redirect(displayName + "?page=1&error=true");
+                    const newPos = parseInt(req.body.newPos);
+                    let currentPos;
+                    let result;
+                    await mongoose.connection.transaction(async function (dbSession) {
+                        await User.updateOne({"_id": userID}, {$inc: {listVersion: 1}}, {session: dbSession});
+                        const album = await Album.findOne({"userID": userID, albumID: reorderedAlbum}, {albumID: 1, position: 1}, {session: dbSession});
+                        if (!album) {
+                            result = "notFound";
+                            return;
                         }
-                    }
+                        currentPos = album.position;
+                        const count = await Album.countDocuments({"userID": userID}, {session: dbSession});
+                        if (newPos <= 0 || isNaN(newPos) || newPos > count) {
+                            result = "invalidPos";
+                            return;
+                        }
+                        if (newPos === currentPos) {
+                            result = "samePos";
+                            return;
+                        }
+                        //lower rank of album; other albums increase in rank
+                        if (newPos > currentPos) {
+                            await Album.updateMany(
+                                {"userID": userID, "position": mongoose.trusted({$gt: currentPos, $lte: newPos})},
+                                {$inc: {position: -1}},
+                                {session: dbSession}
+                            );
+                        }
+                        //increase rank of album; other albums decrease in rank
+                        else {
+                            await Album.updateMany(
+                                {"userID": userID, "position": mongoose.trusted({$gte: newPos, $lt: currentPos})},
+                                {$inc: {position: +1}},
+                                {session: dbSession}
+                            );
+                        }
+                        await Album.updateOne({"userID": userID, "albumID": album.albumID}, {"position": newPos}, {session: dbSession});
+                        result = "reordered"
+                    });
+                    if (result === "notFound") res.redirect(displayName + "?page=1&reorderError=true");
+                    else if (result === "invalidPos") res.redirect(displayName + "?page=" + Math.ceil(currentPos/10) + "&reorder=true&reorderError=true");
+                    else if (result === "samePos") res.redirect(displayName + "?page=" + Math.ceil(currentPos/10) + "&reorder=true&samePos=true");
+                    else res.redirect(displayName + "?page=" + Math.ceil(newPos/10) + "&reordered=true&reorder=true");
                 }
             }
         }
